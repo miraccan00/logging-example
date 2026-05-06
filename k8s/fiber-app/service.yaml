@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: fiber-test-app
+  namespace: fiber-app
+  labels:
+    app.kubernetes.io/name: fiber-test-app
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: fiber-test-app
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP

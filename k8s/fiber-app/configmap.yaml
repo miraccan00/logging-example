@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fiber-app-config
+  namespace: fiber-app
+data:
+  LOG_LEVEL: "info"
+  ENVIRONMENT: "dev"
+  SERVICE_NAME: "fiber-test-app"
+  PORT: "8080"

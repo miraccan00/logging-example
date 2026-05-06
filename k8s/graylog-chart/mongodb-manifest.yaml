@@ -1,0 +1,157 @@
+---
+# Headless Service — StatefulSet DNS için (mongodb-0.mongodb-headless.graylog...)
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongodb-headless
+  namespace: graylog
+  labels:
+    app.kubernetes.io/name: mongodb
+spec:
+  type: ClusterIP
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: mongodb
+  ports:
+    - name: mongodb
+      port: 27017
+      targetPort: 27017
+
+---
+# ClusterIP Service — Graylog buradan bağlanır
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongodb
+  namespace: graylog
+  labels:
+    app.kubernetes.io/name: mongodb
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: mongodb
+  ports:
+    - name: mongodb
+      port: 27017
+      targetPort: 27017
+
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mongodb
+  namespace: graylog
+  labels:
+    app.kubernetes.io/name: mongodb
+spec:
+  serviceName: mongodb-headless
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mongodb
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mongodb
+    spec:
+      containers:
+        - name: mongodb
+          image: mongo:8.0.21
+          # No --auth: POC simplicity. MongoDB 8+ requires --keyFile when replSet+auth.
+          # RS init job initiates the RS without credentials.
+          # Graylog connects without auth (replicaSet= required for change streams).
+          command: ["mongod", "--replSet=rs0", "--bind_ip_all"]
+          ports:
+            - name: mongodb
+              containerPort: 27017
+          volumeMounts:
+            - name: datadir
+              mountPath: /data/db
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: 1000m
+              memory: 512Mi
+          readinessProbe:
+            exec:
+              command:
+                - mongosh
+                - --quiet
+                - --norc
+                - --eval
+                - "db.adminCommand('ping').ok"
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            exec:
+              command:
+                - mongosh
+                - --quiet
+                - --norc
+                - --eval
+                - "db.adminCommand('ping').ok"
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            timeoutSeconds: 10
+            failureThreshold: 6
+  volumeClaimTemplates:
+    - metadata:
+        name: datadir
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: STORAGE_CLASS_PLACEHOLDER
+        resources:
+          requests:
+            storage: 10Gi
+
+---
+# Job: MongoDB ayağa kalktıktan sonra replica set'i başlat (auth yok)
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: mongodb-rs-init
+  namespace: graylog
+spec:
+  backoffLimit: 15
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: rs-init
+          image: mongo:8.0.21
+          command:
+            - /bin/bash
+            - -c
+            - |
+              HOST="mongodb-0.mongodb-headless.graylog.svc.cluster.local"
+              PORT="27017"
+
+              echo "MongoDB hazır olana kadar bekleniyor..."
+              until mongosh "mongodb://${HOST}:${PORT}/admin" \
+                  --quiet --norc \
+                  --eval "db.adminCommand('ping').ok" 2>/dev/null | grep -q 1; do
+                echo "  henüz hazır değil, 3s bekleniyor..."
+                sleep 3
+              done
+              echo "MongoDB ping OK."
+
+              RS_OK=$(mongosh "mongodb://${HOST}:${PORT}/admin" --quiet --norc \
+                --eval "try { rs.status().ok } catch(e) { print(0) }" 2>/dev/null | tail -1)
+
+              if [[ "$RS_OK" != "1" ]]; then
+                echo "rs.initiate() çalıştırılıyor..."
+                mongosh "mongodb://${HOST}:${PORT}/admin" --quiet --norc --eval "
+                  rs.initiate({
+                    _id: 'rs0',
+                    members: [{ _id: 0, host: '${HOST}:${PORT}' }]
+                  })
+                "
+                echo "Replica set başlatıldı."
+              else
+                echo "Replica set zaten mevcut, atlanıyor."
+              fi

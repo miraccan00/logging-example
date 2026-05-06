@@ -1,0 +1,68 @@
+# opensearch-project/opensearch chart — 3 unified node (master+data+ingest).
+# Production'da master ve data node'larını ayır; bu setup kind kaynak tasarrufu.
+#
+# Install:
+#   helm repo add opensearch https://opensearch-project.github.io/helm-charts/
+#   helm install opensearch opensearch/opensearch -n graylog --version "2.x" -f opensearch-values.yaml
+
+clusterName: "graylog-opensearch"
+nodeGroup: "master"
+masterService: "opensearch-cluster-master"
+
+# 3 node, hepsi master+data+ingest. Bootstrap için ilk 3 node initialMasterNodes
+roles:
+  - master
+  - ingest
+  - data
+  - remote_cluster_client
+
+replicas: 3
+minimumMasterNodes: 2
+
+# Security plugin kind/dev ortamında devre dışı.
+# Cert dosyaları (esnode.pem vb.) demo config olmadan mevcut değil; security etkin
+# olduğunda OpenSearch başlayamaz. Production için: demo-config aç veya kendi cert'ini ver.
+extraEnvs:
+  - name: DISABLE_INSTALL_DEMO_CONFIG
+    value: "true"
+  - name: DISABLE_SECURITY_PLUGIN
+    value: "true"
+
+# JVM heap = pod memory / 2
+# kind için: 512m (production için 1g)
+opensearchJavaOpts: "-Xms512m -Xmx512m"
+
+resources:
+  requests:
+    cpu: 300m
+    memory: 1Gi
+  limits:
+    cpu: 1000m
+    memory: 1Gi
+
+# Persistence — Longhorn (init.sh standard ile patch'ler)
+persistence:
+  enabled: true
+  enableInitChown: true
+  storageClass: longhorn
+  accessModes:
+    - ReadWriteOnce
+  size: 10Gi
+
+# "soft" → kind'da tüm worker'lar dolu olsa bile schedule edilebilir
+# Production: "hard" yaparak her replica farklı node'a zorlanabilir
+antiAffinity: "soft"
+antiAffinityTopologyKey: "kubernetes.io/hostname"
+
+# PDB
+maxUnavailable: 1
+
+# Security plugin kapalı → sadece cluster name ve network host gerekli
+config:
+  opensearch.yml: |
+    cluster.name: graylog-opensearch
+    network.host: 0.0.0.0
+
+# Service: ClusterIP (Graylog kendi cluster'ından erişecek)
+service:
+  type: ClusterIP

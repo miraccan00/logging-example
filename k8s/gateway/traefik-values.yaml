@@ -1,0 +1,87 @@
+# Traefik v3 Helm values — Gateway API GA destekli.
+#
+# Install:
+#   kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.2.0/standard-install.yaml
+#   helm repo add traefik https://traefik.github.io/charts
+#   helm repo update
+#   helm install traefik traefik/traefik -n gateway -f traefik-values.yaml
+#
+# Sonra bu klasördeki gatewayclass.yaml ve gateway.yaml'ı uygula.
+
+# Traefik'i control-plane node'a sabitle (kind extraPortMappings orada).
+nodeSelector:
+  ingress-ready: "true"
+tolerations:
+  - key: node-role.kubernetes.io/control-plane
+    operator: Exists
+    effect: NoSchedule
+  - key: node-role.kubernetes.io/master
+    operator: Exists
+    effect: NoSchedule
+
+# Tek replica yeterli (kind, control-plane sayısı 1). Production'da 2+ ve farklı host.
+# strategy: Recreate → kind'da hostPort 80/443 paylaşımı için zorunlu.
+# RollingUpdate'te eski pod hostPort'u tutar, yeni pod aynı host'a schedule edilemez (deadlock).
+deployment:
+  replicas: 1
+  kind: Deployment
+  strategy:
+    type: Recreate
+    rollingUpdate: null
+
+# kind extraPortMappings ile host:80 -> container:80 zaten var.
+# Traefik service tipini NodePort yap, host'tan 80/443 doğrudan eriş.
+service:
+  type: NodePort
+
+ports:
+  web:
+    port: 8000
+    expose:
+      default: true
+    exposedPort: 80
+    protocol: TCP
+    nodePort: 30080
+    hostPort: 80
+  websecure:
+    port: 8443
+    expose:
+      default: true
+    exposedPort: 443
+    protocol: TCP
+    nodePort: 30443
+    hostPort: 443
+  traefik:
+    expose:
+      default: false
+
+# Gateway API provider'ını aç (KubernetesIngress provider opsiyonel).
+providers:
+  kubernetesGateway:
+    enabled: true
+  kubernetesCRD:
+    enabled: true
+    allowCrossNamespace: true
+  kubernetesIngress:
+    enabled: false
+
+# Gateway API kaynaklarını izlemesi için RBAC
+rbac:
+  enabled: true
+
+# Logs ve access logs JSON formatta — Fluent Bit toplayacak
+logs:
+  general:
+    format: json
+    level: INFO
+  access:
+    enabled: true
+    format: json
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi

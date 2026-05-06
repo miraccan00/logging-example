@@ -1,0 +1,20 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: fiber-test-app
+  namespace: fiber-app
+spec:
+  parentRefs:
+    - name: central-gateway
+      namespace: gateway
+      sectionName: http
+  hostnames:
+    - fiber.local
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: fiber-test-app
+          port: 80

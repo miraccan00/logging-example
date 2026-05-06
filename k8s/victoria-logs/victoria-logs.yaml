@@ -1,0 +1,96 @@
+---
+# VictoriaLogs — single-node deployment, POC kurulumu
+# Production: 3 replica + cluster mode, S3 storage, ingester ayrımı
+#
+# Endpoints:
+#   /insert/jsonline   — Fluentd HTTP output
+#   /select/vmui       — Web UI (port-forward ile eriş)
+#   /select/logsql/query?query=...  — LogsQL API
+
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: victoria-logs-data
+  namespace: logging
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: STORAGE_CLASS_PLACEHOLDER
+  resources:
+    requests:
+      storage: 5Gi
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: victoria-logs
+  namespace: logging
+  labels:
+    app.kubernetes.io/name: victoria-logs
+spec:
+  replicas: 1
+  # PVC RWO → eski pod kapanmadan yenisi başlayamaz
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: victoria-logs
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: victoria-logs
+    spec:
+      containers:
+        - name: victoria-logs
+          image: victoriametrics/victoria-logs:v1.5.0-victorialogs
+          args:
+            - --storageDataPath=/vlogs
+            - --httpListenAddr=:9428
+            - --retentionPeriod=14d
+          ports:
+            - name: http
+              containerPort: 9428
+          volumeMounts:
+            - name: data
+              mountPath: /vlogs
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: victoria-logs-data
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: victoria-logs
+  namespace: logging
+  labels:
+    app.kubernetes.io/name: victoria-logs
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: victoria-logs
+  ports:
+    - name: http
+      port: 9428
+      targetPort: 9428
+      protocol: TCP

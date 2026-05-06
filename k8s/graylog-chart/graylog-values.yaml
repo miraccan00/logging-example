@@ -1,0 +1,108 @@
+# Graylog official chart (graylog/graylog) — HA, 3 replica, MongoDB ve OpenSearch'e bağlı.
+#
+# Install:
+#   helm repo add graylog https://charts.graylog2.org
+#   helm install graylog graylog/graylog -n graylog -f graylog-values.yaml
+
+graylog:
+  image:
+    repository: graylog/graylog
+    tag: "6.1"
+    pullPolicy: IfNotPresent
+
+  replicas: 3
+
+  # password_secret + root_password_sha2 secret'tan
+  rootUsername: admin
+  rootEmail: "admin@example.com"
+  rootTimezone: "UTC"
+
+  existingRootSecret: graylog-secrets
+  # secret keys: password_secret, root_password_sha2
+
+  # MongoDB connection — 1 node RS (init.sh --set ile override edilir)
+  mongodb:
+    uri: "mongodb://graylog:PLACEHOLDER@mongodb-0.mongodb-headless.graylog.svc.cluster.local:27017/graylog?replicaSet=rs0&authSource=graylog"
+
+  # OpenSearch — security plugin kapalı, auth gerekmez
+  # init.sh install_graylog() --set ile bu değeri override eder.
+  elasticsearch:
+    version: 2  # OpenSearch 2.x → Graylog için "2"
+    hosts: "http://opensearch-cluster-master.graylog.svc.cluster.local:9200"
+
+  extraEnv:
+    - name: MONGODB_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: mongodb-credentials
+          key: mongodb-passwords
+    - name: GRAYLOG_HTTP_EXTERNAL_URI
+      value: "http://graylog.local/"
+    - name: GRAYLOG_HTTP_PUBLISH_URI
+      value: "http://0.0.0.0:9000/"
+    # GELF input'ları content pack ile kalıcı oluşturulmalı; demo için
+    # Graylog UI'dan System → Inputs → "GELF TCP" ekle, port 12201.
+    - name: GRAYLOG_TIMEZONE
+      value: "UTC"
+
+  resources:
+    requests:
+      cpu: 300m
+      memory: 1Gi
+    limits:
+      cpu: 1500m
+      memory: 1500Mi
+
+  # Persistence — journal disk (önemli, message journal disk'te tutuluyor)
+  persistence:
+    enabled: true
+    storageClass: longhorn
+    accessMode: ReadWriteOnce
+    size: 5Gi
+
+  # Java heap = container memory / 2
+  # Production için: -Xms1g -Xmx1g
+  javaOpts: "-Xms512m -Xmx512m -XX:+UseG1GC -XX:-OmitStackTraceInFastThrow"
+
+  # Anti-affinity — "soft" kind uyumlu; production için "required" değiştirilmeli
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: graylog
+            topologyKey: kubernetes.io/hostname
+
+  # Service: ClusterIP (Gateway HTTPRoute trafiği yönlendirecek)
+  service:
+    type: ClusterIP
+    port: 9000
+    # GELF TCP input portu — Fluent Bit bu port'a gelecek
+    extraPorts:
+      - name: gelf-tcp
+        port: 12201
+        targetPort: 12201
+        protocol: TCP
+
+  # GELF input için ek port'u container'da aç
+  extraPorts:
+    - containerPort: 12201
+      protocol: TCP
+      name: gelf-tcp
+
+  # PDB
+  podDisruptionBudget:
+    create: true
+    minAvailable: 2
+
+# tls.enabled: false (local dev). Production'da cert-manager + cluster issuer.
+tls:
+  enabled: false
+
+# DEV TOGGLE:
+#   graylog.replicas: 1
+#   graylog.persistence.size: 5Gi
+#   graylog.resources.requests.memory: 1Gi
+#   graylog.javaOpts: "-Xms512m -Xmx512m"

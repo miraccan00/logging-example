@@ -1,0 +1,52 @@
+# Bitnami MongoDB chart
+#
+# PROD:  architecture=replicaset, replicaCount=3, arbiter.enabled=true
+# DEV/kind: architecture=replicaset, replicaCount=1, arbiter.enabled=false
+#   → 1-üyeli RS: hemen primary seçilir, Graylog change stream gereksinimini karşılar
+
+architecture: replicaset
+replicaCount: 1
+
+arbiter:
+  enabled: false
+
+replicaSetName: rs0
+replicaSetHostnames: true
+
+auth:
+  enabled: true
+  rootUser: root
+  existingSecret: mongodb-credentials
+  usernames:
+    - graylog
+  databases:
+    - graylog
+
+persistence:
+  enabled: true
+  storageClass: longhorn   # init.sh standard ile patch'ler
+  accessModes:
+    - ReadWriteOnce
+  size: 10Gi
+
+pdb:
+  create: true
+  minAvailable: 1
+
+podAntiAffinityPreset: soft
+
+resources:
+  requests:
+    cpu: 200m
+    memory: 256Mi
+  limits:
+    cpu: 1000m
+    memory: 512Mi
+
+metrics:
+  enabled: false
+
+# Bitnami MongoDB 16.4+ ile gelen MCP (Management Control Plane) bileşeni
+# dev ortamında gerekli değil; kaynak istemiyor, uyarıyı bastırır
+mcp:
+  enabled: false
