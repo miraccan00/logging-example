@@ -6,34 +6,49 @@ metadata:
   namespace: logging
 data:
   fluent.conf: |
-    # ── Sistem ────────────────────────────────────────────────────────────
     <system>
       log_level info
       workers 1
     </system>
 
-    # ── Input: Fluent Bit forward protokolü ──────────────────────────────
-    # Fluent Bit DaemonSet → fluentd:24224 → buraya
     <source>
       @type forward
       port 24224
       bind 0.0.0.0
     </source>
 
-    # Liveness: TCP 24224 zaten yeterli, ama opsiyonel monitor:
     <source>
       @type monitor_agent
       bind 0.0.0.0
       port 24220
     </source>
 
-    # ── Output: VictoriaLogs jsonline endpoint ────────────────────────────
-    # _msg_field=log         → Fluent Bit kayıtlarında mesaj "log" alanında
-    # _stream_fields=...     → düşük cardinality stream tanımlayıcıları
-    # nested JSON (kubernetes.namespace_name) VictoriaLogs tarafından düzleştirilir
+    # Severity normalizasyonu (tek satır — record_transformer multi-line desteklemiyor)
+    # app.level: Go/slog/zap uygulamaları (Merge_Log_Key=app ile nested)
+    # level:     Python structlog, Graylog vb.
+    # UNKNOWN:   PostgreSQL text logları (regex sonraki filtreden)
+    <filter kube.**>
+      @type record_transformer
+      enable_ruby true
+      <record>
+        severity ${(record.dig('level') || record.dig('app','level') || record.dig('severity') || record.dig('app','severity') || 'UNKNOWN').to_s.upcase}
+      </record>
+    </filter>
+
+    # PostgreSQL log severity — log satırından regex ile (LOG/ERROR/WARNING/FATAL/PANIC)
+    # PG format: "timestamp [pid] user=X db=Y app=Z client=H LEVEL:  message"
+    # Sadece severity=UNKNOWN olan ve container=postgres kayıtlara uygulanır
+    <filter kube.**>
+      @type record_transformer
+      enable_ruby true
+      <record>
+        severity ${record.dig('severity') == 'UNKNOWN' && record.dig('kubernetes','container_name') == 'postgres' ? (record.dig('log').to_s.match(/\b(LOG|ERROR|WARNING|FATAL|PANIC|NOTICE|INFO|DEBUG)\b/).then { |m| m ? (m.captures.first == 'WARNING' ? 'WARN' : m.captures.first) : 'UNKNOWN' }) : record.dig('severity')}
+      </record>
+    </filter>
+
     <match kube.**>
       @type http
-      endpoint "http://victoria-logs.logging.svc.cluster.local:9428/insert/jsonline?_msg_field=log&_stream_fields=kubernetes.namespace_name,kubernetes.container_name"
+      endpoint "http://victoria-logs.logging.svc.cluster.local:9428/insert/jsonline?_msg_field=log&_stream_fields=kubernetes.namespace_name,kubernetes.container_name,severity"
       http_method post
       open_timeout 2
       read_timeout 10
@@ -55,7 +70,6 @@ data:
       </buffer>
     </match>
 
-    # Catch-all: forward source'tan gelen ama kube.* tag'i olmayan kayıtları stdout'a
     <match **>
       @type stdout
     </match>

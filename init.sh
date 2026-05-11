@@ -213,14 +213,11 @@ gather_inputs() {
   read -rsp "Şifre (boş = 'Admin@1234!'): " OPENSEARCH_PASSWORD; echo ""
   OPENSEARCH_PASSWORD="${OPENSEARCH_PASSWORD:-Admin@1234!}"
 
-  echo ""
-  echo -e "${BOLD}Docker imaj adı${RESET} (örn: miraccanyilmaz/hellofiber):"
-  read -rp "İmaj [default=hellofiber:local]: " FIBER_IMAGE
-  FIBER_IMAGE="${FIBER_IMAGE:-hellofiber:local}"
+  FIBER_IMAGE="miraccan/hellofiber:latest"
 
   echo ""
   echo "  Storage class  : $STORAGE_CLASS"
-  echo "  Docker image   : $FIBER_IMAGE"
+  echo "  Fiber image    : $FIBER_IMAGE"
   echo ""
   read -rp "Devam? [y/N]: " _yn
   [[ "${_yn,,}" == "y" ]] || { warn "İptal."; exit 0; }
@@ -272,7 +269,6 @@ MONGODB_ROOT_PASSWORD="${MONGODB_ROOT_PASSWORD}"
 MONGODB_GRAYLOG_PASSWORD="${MONGODB_GRAYLOG_PASSWORD}"
 MONGODB_REPLICA_KEY="${MONGODB_REPLICA_KEY}"
 OPENSEARCH_PASSWORD="${OPENSEARCH_PASSWORD}"
-FIBER_IMAGE="${FIBER_IMAGE}"
 EOF
   chmod 600 "$SCRIPT_DIR/.secrets.env"
   warn "Şifreler .secrets.env dosyasına kaydedildi — commit etme!"
@@ -566,27 +562,41 @@ deploy_log_generator() {
   ok "Demo log-generator hazır."
 }
 
+# ─── 12) PostgreSQL (db namespace) ───────────────────────────────────────────
+deploy_postgres() {
+  step "12/12 — PostgreSQL (db namespace)"
+
+  local ready
+  ready=$(kubectl -n db get statefulset postgres \
+    -o jsonpath='{.status.readyReplicas}' 2>/dev/null || echo "0")
+  if [[ "${ready:-0}" -gt 0 ]]; then
+    ok "PostgreSQL zaten çalışıyor — atlanıyor"
+    return 0
+  fi
+
+  kube_apply "$K8S_DIR/db/namespace.yaml"
+  kube_apply "$K8S_DIR/db/postgres.yaml"
+
+  kubectl -n db rollout status statefulset/postgres --timeout=180s
+  ok "PostgreSQL hazır — loglar otomatik olarak VictoriaLogs'a akar."
+}
+
 # ─── 8) Fiber App ─────────────────────────────────────────────────────────────
 deploy_fiber_app() {
-  step "8/8 — Fiber Test App"
+  step "8/8 — Fiber Test App (miraccan/hellofiber)"
 
-  log "Docker imajı build ediliyor: $FIBER_IMAGE"
-  docker build -t "$FIBER_IMAGE" "$(np "$APP_DIR")"
-
-  log "İmaj kind cluster'a yükleniyor..."
-  kind load docker-image "$FIBER_IMAGE" --name "$CLUSTER_NAME"
+  # Sağlıklıysa atla
+  local ready
+  ready=$(kubectl -n fiber-app get deployment fiber-test-app \
+    -o jsonpath='{.status.readyReplicas}' 2>/dev/null || echo "0")
+  if [[ "${ready:-0}" -gt 0 ]] && [[ "${FORCE_UPGRADE:-0}" != "1" ]]; then
+    ok "fiber-test-app zaten çalışıyor — atlanıyor (FORCE_UPGRADE=1 ile zorla)"
+    return 0
+  fi
 
   kube_apply "$K8S_DIR/fiber-app/namespace.yaml"
   kube_apply "$K8S_DIR/fiber-app/configmap.yaml"
-
-  # Deployment'ta placeholder imaj adını güncelle
-  local tmp
-  tmp=$(mktemp --suffix=.yaml)
-  sed "s|yourname/hellofiber:latest|${FIBER_IMAGE}|g" \
-    "$K8S_DIR/fiber-app/deployment.yaml" > "$tmp"
-  kubectl apply -f "$(np "$tmp")"
-  rm -f "$tmp"
-
+  kube_apply "$K8S_DIR/fiber-app/deployment.yaml"
   kube_apply "$K8S_DIR/fiber-app/service.yaml"
   kube_apply "$K8S_DIR/fiber-app/httproute.yaml"
 
@@ -608,6 +618,7 @@ print_summary() {
   echo -e "${BOLD}Servisler:${RESET}"
   echo "  Graylog UI    → http://graylog.local  (admin / $GRAYLOG_ROOT_PASSWORD)"
   echo "  Fiber App     → http://fiber.local/hello"
+  echo "  Notes API     → http://fiber.local/api/v1/notes  (POST/GET/DELETE)"
   echo ""
   echo -e "${BOLD}VictoriaLogs UI (port-forward gerekli):${RESET}"
   echo "  kubectl -n logging port-forward svc/victoria-logs 9428:9428"
@@ -657,6 +668,7 @@ main() {
   install_victoria_logs
   install_fluentd_aggregator
   deploy_log_generator
+  deploy_postgres
   deploy_fiber_app
   print_summary
 }
