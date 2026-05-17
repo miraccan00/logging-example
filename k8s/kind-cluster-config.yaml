@@ -21,11 +21,22 @@ nodes:
           kubeletExtraArgs:
             node-labels: "ingress-ready=true"
     extraPortMappings:
+      # hostIP: 0.0.0.0 → port tüm arayüzlerde açılır (VirtualBox 10.10.1.1 dahil)
+      # Varsayılan (hostIP yok) → sadece 127.0.0.1, dış VM ulaşamaz
       - containerPort: 80
         hostPort: 80
+        listenAddress: "0.0.0.0"
         protocol: TCP
       - containerPort: 443
         hostPort: 443
+        listenAddress: "0.0.0.0"
+        protocol: TCP
+      # Fluentd NodePort — dış VM'lerden (örn: Vagrant) log almak için
+      # NodePort service: k8s/fluentd/fluentd-nodeport.yaml
+      # Not: Bu mapping yalnızca cluster yeniden oluşturulduğunda aktif olur.
+      #      Mevcut cluster için: kubectl port-forward --address 0.0.0.0 -n logging svc/fluentd 24224:24224
+      - containerPort: 31224
+        hostPort: 24224
         protocol: TCP
 
   - role: worker

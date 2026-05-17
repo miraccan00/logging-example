@@ -48,7 +48,7 @@ spec:
             - name: APP_VERSION
               value: "0.2.0"
             - name: DATABASE_URL
-              value: "postgres://pgadmin:pgpass123@postgres.db.svc.cluster.local:5432/appdb"
+              value: "postgres://logdemo:logdemo123@10.10.1.10:5432/logdemo"
             - name: POD_NAME
               valueFrom:
                 fieldRef:

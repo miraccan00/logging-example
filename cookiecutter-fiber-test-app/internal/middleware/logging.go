@@ -8,6 +8,8 @@ import (
 	"github.com/google/uuid"
 )
 
+const maxBodyLogSize = 512
+
 func RequestLogger(logger *slog.Logger) fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		start := time.Now()
@@ -19,6 +21,17 @@ func RequestLogger(logger *slog.Logger) fiber.Handler {
 		c.Set("X-Request-ID", requestID)
 		c.Locals("request_id", requestID)
 
+		// capture body before Next() consumes it
+		method := c.Method()
+		var bodySnippet string
+		if method == fiber.MethodPost || method == fiber.MethodPut || method == fiber.MethodPatch {
+			b := c.Body()
+			if len(b) > maxBodyLogSize {
+				b = b[:maxBodyLogSize]
+			}
+			bodySnippet = string(b)
+		}
+
 		err := c.Next()
 
 		latencyMs := float64(time.Since(start).Microseconds()) / 1000.0
@@ -26,12 +39,16 @@ func RequestLogger(logger *slog.Logger) fiber.Handler {
 
 		attrs := []slog.Attr{
 			slog.String("request_id", requestID),
-			slog.String("method", c.Method()),
+			slog.String("method", method),
 			slog.String("path", c.Path()),
 			slog.Int("status", status),
 			slog.Float64("latency_ms", latencyMs),
 			slog.String("remote_ip", c.IP()),
 			slog.String("user_agent", string(c.Request().Header.UserAgent())),
+		}
+
+		if bodySnippet != "" {
+			attrs = append(attrs, slog.String("request_body", bodySnippet))
 		}
 
 		level := slog.LevelInfo

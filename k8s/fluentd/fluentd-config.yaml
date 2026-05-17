@@ -46,9 +46,44 @@ data:
       </record>
     </filter>
 
+    # Vagrant (dış VM) logları: severity normalizasyonu
+    # Fluent Bit'ten gelen tag: vagrant.<app> (örn: vagrant.postgresql)
+    <filter vagrant.**>
+      @type record_transformer
+      enable_ruby true
+      <record>
+        severity ${s = (record.dig('severity') || record.dig('level') || 'UNKNOWN').to_s.upcase; s == 'WARNING' ? 'WARN' : s}
+      </record>
+    </filter>
+
     <match kube.**>
       @type http
       endpoint "http://victoria-logs.logging.svc.cluster.local:9428/insert/jsonline?_msg_field=log&_stream_fields=kubernetes.namespace_name,kubernetes.container_name,severity"
+      http_method post
+      open_timeout 2
+      read_timeout 10
+      content_type application/stream+json
+      json_array false
+      <format>
+        @type json
+      </format>
+      <buffer>
+        @type memory
+        flush_interval 5s
+        flush_thread_count 2
+        chunk_limit_size 1MB
+        retry_type exponential_backoff
+        retry_max_times 5
+        retry_wait 1s
+        retry_max_interval 30s
+        overflow_action drop_oldest_chunk
+      </buffer>
+    </match>
+
+    # Vagrant external logları — stream field'lar K8s yerine host+app+severity
+    <match vagrant.**>
+      @type http
+      endpoint "http://victoria-logs.logging.svc.cluster.local:9428/insert/jsonline?_msg_field=log&_stream_fields=host,app,severity"
       http_method post
       open_timeout 2
       read_timeout 10

@@ -1,4 +1,4 @@
-module github.com/yourname/hellofiber
+module github.com/miraccan00/hellofiber
 
 go 1.25.0
 

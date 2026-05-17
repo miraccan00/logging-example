@@ -9,7 +9,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/jackc/pgx/v5"
 
-	appdb "github.com/yourname/hellofiber/internal/db"
+	appdb "github.com/miraccan00/hellofiber/internal/db"
 )
 
 type NoteHandler struct {

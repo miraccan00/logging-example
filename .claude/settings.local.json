@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(Get-ChildItem -Path \"C:\\\\Users\\\\mirac\\\\Desktop\\\\Github\\\\k8s-central-logging\\\\cmd\" -Recurse -File)",
+      "Bash(Sort-Object FullName)",
+      "Bash(Remove-Item *)"
+    ]
+  }
+}

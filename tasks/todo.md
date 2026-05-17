@@ -112,7 +112,7 @@ Tarih: 2026-05-02
 
 ### Dikkat Edilmesi Gerekenler (Kullanıcı için)
 
-1. **Imaj adını değiştir**: `k8s/fiber-app/deployment.yaml` içinde `yourname/hellofiber:latest` var → kendi Dockerhub kullanıcına göre güncelle veya kind'a load et.
+1. **Imaj adını değiştir**: `k8s/fiber-app/deployment.yaml` içinde `miraccan00/hellofiber:latest` var → kendi Dockerhub kullanıcına göre güncelle veya kind'a load et.
 2. **Secrets**: `k8s/graylog-chart/secrets.yaml`'daki `REPLACE_ME_*` placeholder'larını gerçek değerlerle güncelle.
 3. **Longhorn Linux only**: Windows host'tan kind içine `/dev` mount edilse de, Longhorn'un iSCSI gereksinimi kind node imajında yok. WSL2/Linux'ta veya custom kind imajıyla çalışır. Çalışmazsa `storageClass: longhorn` → `standard` (local-path) yap.
 4. **Graylog GELF TCP input** Helm chart kurulumda otomatik açılmıyor — UI'dan manuel açman gerekiyor (install.md adım 6).

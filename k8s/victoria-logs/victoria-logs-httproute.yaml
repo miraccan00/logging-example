@@ -1,0 +1,29 @@
+---
+# VictoriaLogs — Traefik Gateway üzerinden dış erişim
+#
+# Insert endpoint: http://victorialogs.local/insert/jsonline
+# UI endpoint:     http://victorialogs.local/select/vmui
+#
+# VM /etc/hosts'a ekle:
+#   <host_ip> victorialogs.local
+#
+# Örnek:
+#   10.10.1.1 victorialogs.local   (VirtualBox host-only adapter)
+#   127.0.0.1 victorialogs.local   (localhost erişim için)
+#
+# UYARI: production'da /insert endpoint'ine BasicAuth middleware ekle
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: victoria-logs
+  namespace: logging
+spec:
+  parentRefs:
+    - name: central-gateway
+      namespace: gateway
+  hostnames:
+    - "victorialogs.local"
+  rules:
+    - backendRefs:
+        - name: victoria-logs
+          port: 9428

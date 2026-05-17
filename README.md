@@ -77,8 +77,8 @@ helm repo add fluent https://fluent.github.io/helm-charts
 helm install fluent-bit fluent/fluent-bit -n logging -f k8s/fluent-bit/fluent-bit-values.yaml
 
 # 7) Fiber app (önce imajı build/push etmen veya kind load yapman lazım)
-docker build -t yourname/hellofiber:latest cookiecutter-fiber-test-app/
-kind load docker-image yourname/hellofiber:latest --name central-logging
+docker build -t miraccan00/hellofiber:latest cookiecutter-fiber-test-app/
+kind load docker-image miraccan00/hellofiber:latest --name central-logging
 
 kubectl apply -f k8s/fiber-app/namespace.yaml
 kubectl apply -f k8s/fiber-app/configmap.yaml

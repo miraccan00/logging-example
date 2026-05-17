@@ -88,13 +88,16 @@ config:
   outputs: |
     # Forward → Fluentd aggregator (logging ns)
     # Fluentd buradan VictoriaLogs'a HTTP POST atacak
+    # time_as_integer: Fluent Bit 5.x EventTime (msgpack ext) gönderir, Fluentd 1.17 bunu
+    # Array [seconds, nanos] olarak parse eder → to_i hatası. Integer timestamp ile çözülür.
     [OUTPUT]
-        Name            forward
-        Match           kube.*
-        Host            fluentd.logging.svc.cluster.local
-        Port            24224
-        tls             off
-        Retry_Limit     5
+        Name              forward
+        Match             kube.*
+        Host              fluentd.logging.svc.cluster.local
+        Port              24224
+        tls               off
+        Retry_Limit       5
+        time_as_integer   on
 
   customParsers: |
     [PARSER]
